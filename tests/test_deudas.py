@@ -14,6 +14,7 @@ from motor import (
     perfil,
     planeacion,
     prestamos,
+    recurrentes,
     reportes,
     tarjetas,
 )
@@ -36,6 +37,26 @@ def _personal(libro, debito, **extra):
 
 
 # ------------------------------------------------------------------ préstamos
+
+
+def test_gasto_por_tercero_abonos_y_estados(libro, debito, cat):
+    primero = date(2026, 1, 31)
+    p = prestamos.gasto_por_tercero(libro, "Ventana", "Mamá", cat("ALIMENTOS"), 1200, INICIO, 500, primero)
+    assert cuentas.saldo(libro, debito) == D(50000)
+    assert prestamos.estado(libro, p.id, INICIO).intereses_pagados == 0
+    eventos = [e for e in recurrentes.calendario(libro, INICIO, 60) if e.cuenta_id == p.id]
+    assert [(e.fecha, e.centavos) for e in eventos] == [
+        (primero, -50000), (date(2026, 2, 15), -50000), (date(2026, 2, 28), -20000)]
+    prestamos.registrar_pago(libro, p.id, primero, 200, debito)
+    estado = prestamos.estado(libro, p.id, primero)
+    assert estado.proyeccion.tabla[0].pago == D(300)
+    assert estado.deuda == D(1000) and cuentas.saldo(libro, debito) == D(49800)
+    assert reportes.resumen(libro, INICIO, primero).gastos == D(1200)
+    balance = contabilidad.situacion(libro, [primero])
+    assert balance.cuadra and contabilidad.PRESTAMOS_CORTO in balance.grupos(contabilidad.PASIVO)
+    assert contabilidad.flujo(libro, [(INICIO, primero)]).cuadra
+    copia = libro_desde_instantanea(instantanea(libro), libro.secuencia, reloj=libro.reloj)
+    assert copia.prestamo(p.id) == p
 
 
 def test_contratar_un_prestamo_y_su_tabla(libro, debito):

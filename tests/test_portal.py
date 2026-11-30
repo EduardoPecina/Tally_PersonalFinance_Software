@@ -1907,8 +1907,11 @@ def test_calendario_sugerencias_y_aviso_en_el_resumen(raiz, con_datos):
     hoy = s.libro.hoy()
     with s.cambio() as lib:
         for meses in (3, 2, 1):
-            movimientos.registrar_gasto(lib, hoy - timedelta(days=30 * meses - 2), con_datos["tdc"],
+            fecha = hoy - timedelta(days=30 * meses - 2)
+            movimientos.registrar_gasto(lib, fecha, con_datos["tdc"],
                                         con_datos["cat"]["STREAMING DE VIDEO"], 219, "STREAMING FICTICIO")
+            # Liquida cada cargo para que Inicio muestre la sugerencia sin avisos de mora.
+            registrar_pago_tarjeta(lib, fecha, con_datos["debito"], con_datos["tdc"], 219, "Pago de tarjeta")
     at = abrir(_pagina("calendario"))
     assert "✨ Sugerencias (1)" in [t.label for t in at.tabs]
     en_pestana(at, "✨ Sugerencias (1)", "calendario")

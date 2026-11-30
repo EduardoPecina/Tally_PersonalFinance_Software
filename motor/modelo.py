@@ -379,6 +379,8 @@ class Prestamo:
     pago_pactado: int | None = None  # centavos al mes, si tu contrato dice otro (seguros incluidos…)
     dia_pago: int | None = None
     cat: Decimal | None = None       # informativo
+    primer_abono: date | None = None  # gasto pagado por un tercero, con abonos quincenales
+    gasto_origen_id: str = ""
 
     @property
     def id(self) -> str:
