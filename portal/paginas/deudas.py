@@ -263,6 +263,7 @@ def _prestamos() -> None:
     lib = libro()
     st.subheader("Préstamos")
     estado.desplegable("➕ Agregar un préstamo", "deudas_nuevo_prestamo", _formulario_nuevo, abierto=not lib.prestamos())
+    estado.desplegable("Alguien pagó por mí", "deudas_tercero", _formulario_tercero)
     todos = [p for p in lib.prestamos() if lib.cuenta(p.cuenta_id).activa]
     if not todos:
         return
@@ -288,6 +289,17 @@ def _detalle(cuenta_id: str) -> None:
     p = lib.prestamo(cuenta_id)
     e = prestamos.estado(lib, cuenta_id)
     st.markdown(f"#### {formato.md(lib.cuenta(cuenta_id).nombre)}")
+    if p.primer_abono:
+        st.caption(f"Pagó {formato.md(lib.cuenta(cuenta_id).institucion)} · acuerdo sin intereses")
+        a, b = st.columns(2)
+        a.metric("Debes hoy", formato.dinero_metrica(e.deuda))
+        if e.proyeccion.tabla:
+            cuota = e.proyeccion.tabla[0]
+            b.metric(f"Próximo abono · {formato.fecha(cuota.fecha)}", formato.dinero_metrica(cuota.pago))
+        if not e.liquidado:
+            _pagar(cuenta_id)
+        _tabla(cuenta_id)
+        return
     st.caption(f"{prestamos.CLASES.get(p.clase, prestamos.CLASES['otro']).nombre} · solicitaste "
                f"{formato.dinero_md(Decimal(p.monto) / 100)} al {p.tasa_anual.normalize():f} % anual"
                f"{' + IVA' if prestamos.iva_de(lib, p) else ''} a {p.plazo_meses} meses, desde el "
@@ -370,8 +382,10 @@ def _pagar(cuenta_id: str) -> None:
     sugerida = categorias.buscar(lib, prestamos.SUBCATEGORIA_CARGOS, ClaseCategoria.GASTO)
     with st.form(f"pago_{cuenta_id}", clear_on_submit=True, border=False):
         a, b = st.columns(2)
-        total = a.number_input("Pagaste en total", min_value=0.0, value=float(prestamos.estado(
-            lib, cuenta_id).pago_mensual), step=100.0, format="%.2f")
+        situacion = prestamos.estado(lib, cuenta_id)
+        sugerido = (situacion.proyeccion.tabla[0].pago
+                    if lib.prestamo(cuenta_id).primer_abono else situacion.pago_mensual)
+        total = a.number_input("Pagaste en total", min_value=0.0, value=float(sugerido), step=100.0, format="%.2f")
         fecha = b.date_input("Fecha", value=lib.hoy(), max_value=lib.hoy(), format="DD/MM/YYYY")
         origen = a.selectbox("Con qué cuenta", list(pago), format_func=pago.get)
         intereses = b.number_input("De eso, intereses", min_value=0.0, value=float(interes), step=10.0,
@@ -451,7 +465,7 @@ def _tabla(cuenta_id: str) -> None:
     lib = libro()
     p = lib.prestamo(cuenta_id)
     tabla = prestamos.amortizacion(lib, p)
-    st.caption("La tabla del contrato: desde el monto que solicitaste, pagando el pago mensual a tiempo. Tu "
+    st.caption("Calendario original, pagando cada cuota a tiempo. Tu "
                "deuda real puede variar si pagaste de más, de menos o con retraso.")
     datos = pd.DataFrame({
         "#": [m.numero for m in tabla], "Fecha": [m.fecha for m in tabla],
@@ -497,6 +511,26 @@ def _datos(cuenta_id: str) -> None:
     st.caption("¿Ya no lo quieres aquí o lo registraste por error? Bórralo desde Cuentas, con el botón «Eliminar» de "
                "este préstamo.")
     navegacion.enlace("cuentas", "Ir a Cuentas", "🏦")
+
+
+def _formulario_tercero() -> None:
+    lib = libro()
+    opciones = _subcategorias_gasto()
+    with st.form("gasto_por_tercero", clear_on_submit=True):
+        st.caption("Registra la parte que te toca devolver sin intereses. Aparecerá como gasto en la categoría elegida.")
+        concepto = st.text_input("Concepto", placeholder="Arreglo de la ventana", max_chars=60)
+        acreedor = st.text_input("¿Quién pagó?", max_chars=60)
+        categoria = st.selectbox("Subcategoría del gasto", list(opciones), format_func=opciones.get)
+        monto = st.number_input("Importe que te toca devolver", min_value=0.0, value=None)
+        fecha = st.date_input("Fecha del gasto", value=lib.hoy(), max_value=lib.hoy())
+        abono = st.number_input("Abono por quincena", min_value=0.0, value=None)
+        primero = st.date_input("Primer abono", value=prestamos.siguiente_quincena(lib.hoy()),
+                                help="Después del primer abono, los siguientes vencen el 15 y el último día de cada mes.")
+        if st.form_submit_button("Registrar gasto y deuda", type="primary"):
+            if ejecutar(lambda libro: prestamos.gasto_por_tercero(
+                    libro, concepto, acreedor, categoria, monto or 0, fecha, abono or 0, primero),
+                    exito="Gasto y deuda registrados"):
+                st.rerun()
 
 
 def _formulario_nuevo() -> None:

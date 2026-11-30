@@ -99,6 +99,24 @@ def crear(libro: Libro, nombre: str, clase: str, monto, tasa_anual, plazo_meses:
     return prestamo
 
 
+def gasto_por_tercero(libro, descripcion, acreedor, categoria_id, monto, fecha, abono, primer_abono):
+    """Reconoce el gasto contra una deuda sin mover efectivo."""
+    total, cuota = a_centavos(monto), a_centavos(abono)
+    if not descripcion.strip() or not acreedor.strip() or total <= 0 or cuota <= 0:
+        raise ErrorValidacion("Indica el concepto, quién pagó, tu parte del gasto y el abono.")
+    if fecha > libro.hoy() or primer_abono < fecha:
+        raise ErrorValidacion("Revisa la fecha del gasto y la del primer abono.")
+    if categoria_id not in {c.id for c in categorias.para_tipo(libro, "gasto")}:
+        raise ErrorValidacion("Selecciona una subcategoría de gasto activa.")
+    meses = (total + 2 * cuota - 1) // (2 * cuota)
+    datos = _datos("familiar", monto, 0, meses, fecha, 0, a_pesos(2 * cuota), None, None)
+    cuenta = cuentas.crear(libro, descripcion, TipoCuenta.PRESTAMO, fecha_creacion=fecha,
+                           en_disponible=False, institucion=acreedor)
+    gasto = registrar_gasto(libro, fecha, cuenta.id, categoria_id, monto, descripcion)
+    return libro.guardar_prestamo(replace(datos, cuenta_id=cuenta.id, primer_abono=primer_abono,
+                                          gasto_origen_id=gasto.id))
+
+
 def configurar(libro: Libro, cuenta_id: str, *, monto=None, tasa_anual=None, plazo_meses=None, fecha_inicio=None,
                iva: object = "", pago_pactado: object = "", dia_pago: object = "", cat: object = "",
                clase: str | None = None) -> Prestamo:
@@ -113,7 +131,8 @@ def configurar(libro: Libro, cuenta_id: str, *, monto=None, tasa_anual=None, pla
                    (a_pesos(p.pago_pactado) if p.pago_pactado else None) if pago_pactado == "" else pago_pactado,
                    p.dia_pago if dia_pago == "" else dia_pago,
                    p.cat if cat == "" else cat)
-    return libro.guardar_prestamo(replace(nuevo, cuenta_id=cuenta_id))
+    return libro.guardar_prestamo(replace(nuevo, cuenta_id=cuenta_id, primer_abono=p.primer_abono,
+                                          gasto_origen_id=p.gasto_origen_id))
 
 
 def estimar_interes(libro: Libro, cuenta_id: str, fecha: date | None = None) -> tuple[Decimal, Decimal]:
@@ -217,7 +236,29 @@ class Mes:
 
 def amortizacion(libro: Libro, p: Prestamo) -> list[Mes]:
     """La tabla del contrato: del monto solicitado, mes por mes, con el pago mensual."""
+    if p.primer_abono:
+        return _tabla_quincenal(a_pesos(p.monto), pago_mensual(libro, p), p.primer_abono)
     return _simular(libro, p, a_pesos(p.monto), pago_mensual(libro, p), p.fecha_inicio, maximo=p.plazo_meses + 240)
+
+
+def siguiente_quincena(fecha):
+    if fecha.day < 15:
+        return fecha.replace(day=15)
+    fin = _sumar_meses(fecha, 0, 31)
+    return fin if fecha < fin else _sumar_meses(fecha, 1, 15)
+
+
+def _tabla_quincenal(saldo, mensual, fecha, primer_importe=None):
+    tabla = []
+    cuota = (mensual / 2).quantize(CENTAVO)
+    while saldo > 0 and cuota > 0 and len(tabla) < 2 * MAXIMO_MESES:
+        pago = min(saldo, cuota)
+        if not tabla and primer_importe is not None:
+            pago = min(pago, primer_importe)
+        saldo -= pago
+        tabla.append(Mes(len(tabla) + 1, fecha, pago, CERO, CERO, pago, saldo))
+        fecha = siguiente_quincena(fecha)
+    return tabla
 
 
 def saldo_segun_tabla(libro: Libro, p: Prestamo, dia: date) -> Decimal:
@@ -258,6 +299,15 @@ def proyectar(libro: Libro, cuenta_id: str, *, pago=None, extra_mensual=0, abono
         str(extra_mensual or 0))
     if deuda <= 0:
         return Proyeccion(mensual, 0, CERO, hoy, [])
+    if p.primer_abono:
+        pagado = max(CERO, a_pesos(p.monto) - deuda)
+        cuota = pago_mensual(libro, p) / 2
+        fecha = p.primer_abono
+        for _ in range(int(pagado // cuota)):
+            fecha = siguiente_quincena(fecha)
+        tabla = _tabla_quincenal(deuda, mensual, fecha, primer_importe=cuota - pagado % cuota)
+        fin = tabla[-1].fecha if tabla and tabla[-1].saldo == 0 else None
+        return Proyeccion(mensual, (len(tabla) + 1) // 2 if fin else None, CERO, fin, tabla)
     inicio = _sumar_meses(_siguiente_pago(p, hoy), -1, p.dia_pago)     # así el primer pago es el próximo
     tabla = _simular(libro, p, deuda, mensual, inicio, maximo=MAXIMO_MESES)
     if not tabla or tabla[-1].saldo > 0:
@@ -303,14 +353,15 @@ def estado(libro: Libro, cuenta_id: str, hoy: date | None = None) -> Estado:
                 continue
             if op.tipo is TipoOperacion.TRANSFERENCIA and partida.importe > 0:
                 pagado += partida.importe
-            elif op.tipo is TipoOperacion.GASTO:
+            elif op.tipo is TipoOperacion.GASTO and op.id != p.gasto_origen_id:
                 cargos -= partida.importe
     sugerencias = []
     if deuda and base.alcanza:
         for nombre, extra in (("+10 % al mes", base.pago * Decimal("0.10")), ("+25 % al mes", base.pago / 4)):
             sugerencias.append((nombre, proyectar(libro, cuenta_id, extra_mensual=extra.quantize(CENTAVO), hoy=hoy)))
     return Estado(deuda, base.pago, interes + iva, restantes, base, a_pesos(pagado), a_pesos(cargos),
-                  _proximo_pendiente(libro, p, hoy) if deuda else None, sugerencias)
+                  (base.tabla[0].fecha if p.primer_abono and base.tabla else
+                   _proximo_pendiente(libro, p, hoy) if deuda else None), sugerencias)
 
 
 def pagos_mensuales(libro: Libro, hoy: date | None = None) -> Decimal:
@@ -377,6 +428,8 @@ def _proximo_pendiente(libro: Libro, p: Prestamo, hoy: date) -> date:
 
 def _siguiente_pago(p: Prestamo, hoy: date) -> date:
     """La fecha del próximo pago (día de pago del contrato, o el día en que empezó)."""
+    if p.primer_abono:
+        return max(p.primer_abono, siguiente_quincena(hoy))
     numero = max(_meses_entre(p.fecha_inicio, hoy), 0)
     while True:
         fecha = _sumar_meses(p.fecha_inicio, numero, p.dia_pago)
