@@ -77,10 +77,12 @@ def desplegable(etiqueta: str, clave: str, contenido: Callable[[], None], *, abi
 
 @st.fragment
 def _desplegable(etiqueta: str, clave: str, contenido: Callable[[], None], abierto: bool, ayuda: str | None) -> None:
-    caja = st.expander(etiqueta, key=clave, help=ayuda, expanded=recordado(DESPLEGABLES, clave, abierto),
+    caja = st.expander(etiqueta, key=clave, expanded=recordado(DESPLEGABLES, clave, abierto),
                        on_change=_al_abrir_o_cerrar, args=(clave,))
     if caja.open:
         with caja:
+            if ayuda:
+                st.markdown("**¿Cuándo se usa?**", help=ayuda)
             contenido()
 
 
