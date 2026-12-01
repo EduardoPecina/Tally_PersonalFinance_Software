@@ -14,6 +14,8 @@ from portal.componentes import estado, formato, graficas
 from portal.componentes.sesion import ejecutar, libro
 
 ELEGIDO = "deuda_elegida"
+FRECUENCIAS_ACUERDO = {"quincenal": "Quincenal (día 15 y fin de mes)", "mensual": "Mensual",
+                       "personalizado": "Personalizado (cada cierto número de días)"}
 NIVELES = {"sana": ("✅", "success", "Vas bien: tus deudas son menos del 30 % de tu ingreso."),
            "alta": ("⚠️", "warning", "Cuidado: entre 30 % y 40 % de tu ingreso se va en deudas. Evita deudas nuevas."),
            "riesgo": ("🔴", "error", "Más del 40 % de tu ingreso se va en deudas: te puedes quedar sin para lo "
@@ -298,6 +300,8 @@ def _detalle(cuenta_id: str) -> None:
         if e.proyeccion.tabla:
             cuota = e.proyeccion.tabla[0]
             b.metric(f"Próximo abono · {formato.fecha(cuota.fecha)}", formato.dinero_metrica(cuota.pago))
+        estado.desplegable("Administrar cuenta de adeudo", f"administrar_acuerdo_{cuenta_id}",
+                           lambda: _administrar_acuerdo(p))
         if not e.liquidado:
             _abonar_acreedor(cuenta_id, cuota.pago)
         _tabla(cuenta_id)
@@ -371,6 +375,27 @@ def _cuentas_de_pago() -> dict[str, str]:
 def _subcategorias_gasto() -> dict[str, str]:
     lib = libro()
     return {c.id: categorias.etiqueta(lib, c.id) for c in categorias.para_tipo(lib, "gasto")}
+
+
+def _administrar_acuerdo(p):
+    cuenta = libro().cuenta(p.cuenta_id)
+    with st.form(f"editar_acuerdo_{p.cuenta_id}"):
+        nombre = st.text_input("Nombre del adeudo", value=cuenta.nombre, max_chars=60)
+        acreedor = st.text_input("Nombre del acreedor", value=cuenta.institucion, max_chars=60)
+        frecuencia = st.selectbox("Frecuencia del acuerdo", list(FRECUENCIAS_ACUERDO),
+                                  index=list(FRECUENCIAS_ACUERDO).index(p.frecuencia_abono),
+                                  format_func=FRECUENCIAS_ACUERDO.get)
+        dias = st.number_input("Intervalo en días (solo para frecuencia personalizada)", min_value=1,
+                               max_value=365, value=p.intervalo_dias or 7)
+        cuota = st.number_input("Cuota acordada", min_value=0.01, step=0.01,
+                                value=float(Decimal(p.cuota_abono or p.pago_pactado // 2) / 100))
+        primero = st.date_input("Primer vencimiento del acuerdo", value=p.primer_abono, min_value=p.fecha_inicio,
+                                help="El calendario parte de esta fecha y aplica los abonos ya registrados "
+                                     "a las primeras cuotas.")
+        if st.form_submit_button("Guardar cambios del acuerdo", type="primary"):
+            if ejecutar(lambda lib: prestamos.editar_acuerdo(lib, p.cuenta_id, nombre, acreedor, cuota, primero,
+                                                             frecuencia, dias), exito="Acuerdo actualizado"):
+                st.rerun()
 
 
 def _abonar_acreedor(cuenta_id, sugerido):
@@ -534,9 +559,7 @@ def _datos(cuenta_id: str) -> None:
 def _formulario_tercero() -> None:
     lib = libro()
     opciones = _subcategorias_gasto()
-    frecuencias = {"quincenal": "Quincenal (día 15 y fin de mes)", "mensual": "Mensual",
-                   "personalizado": "Personalizado (cada cierto número de días)"}
-    frecuencia = st.selectbox("¿Cada cuándo pagarás?", list(frecuencias), format_func=frecuencias.get,
+    frecuencia = st.selectbox("¿Cada cuándo pagarás?", list(FRECUENCIAS_ACUERDO), format_func=FRECUENCIAS_ACUERDO.get,
                               help="Elige el primer vencimiento en el formulario. Para pagos semanales usa un intervalo de 7 días.")
     with st.form("gasto_por_tercero", clear_on_submit=True):
         st.caption("Registra la parte que te toca devolver sin intereses. Aparecerá como gasto en la categoría elegida.")

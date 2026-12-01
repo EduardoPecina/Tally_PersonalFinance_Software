@@ -109,6 +109,17 @@ def gasto_por_tercero(libro, descripcion, acreedor, categoria_id, monto, fecha, 
         raise ErrorValidacion("Revisa la fecha del gasto y la del primer abono.")
     if categoria_id not in {c.id for c in categorias.para_tipo(libro, "gasto")}:
         raise ErrorValidacion("Selecciona una subcategoría de gasto activa.")
+    datos = _condiciones_acuerdo(monto, fecha, abono, primer_abono, frecuencia, intervalo_dias)
+    cuenta = cuentas.crear(libro, descripcion, TipoCuenta.PRESTAMO, fecha_creacion=fecha,
+                           en_disponible=False, institucion=acreedor)
+    gasto = registrar_gasto(libro, fecha, cuenta.id, categoria_id, monto, descripcion)
+    return libro.guardar_prestamo(replace(datos, cuenta_id=cuenta.id, gasto_origen_id=gasto.id))
+
+
+def _condiciones_acuerdo(monto, fecha, abono, primer_abono, frecuencia, intervalo_dias):
+    total, cuota = a_centavos(monto), a_centavos(abono)
+    if cuota <= 0 or primer_abono < fecha:
+        raise ErrorValidacion("Indica un abono positivo y un primer vencimiento desde la fecha del gasto.")
     if frecuencia not in ("quincenal", "mensual", "personalizado"):
         raise ErrorValidacion("Elige una frecuencia de pago.")
     if frecuencia == "personalizado" and not 1 <= intervalo_dias <= 365:
@@ -117,12 +128,17 @@ def gasto_por_tercero(libro, descripcion, acreedor, categoria_id, monto, fecha, 
                else max(1, round(Decimal(cuota) * 365 / (12 * intervalo_dias))))
     meses = (total + mensual - 1) // mensual
     datos = _datos("familiar", monto, 0, meses, fecha, 0, a_pesos(mensual), None, None)
-    cuenta = cuentas.crear(libro, descripcion, TipoCuenta.PRESTAMO, fecha_creacion=fecha,
-                           en_disponible=False, institucion=acreedor)
-    gasto = registrar_gasto(libro, fecha, cuenta.id, categoria_id, monto, descripcion)
-    return libro.guardar_prestamo(replace(datos, cuenta_id=cuenta.id, primer_abono=primer_abono,
-                                          gasto_origen_id=gasto.id, frecuencia_abono=frecuencia,
-                                          intervalo_dias=intervalo_dias, cuota_abono=cuota))
+    return replace(datos, primer_abono=primer_abono, frecuencia_abono=frecuencia,
+                   intervalo_dias=intervalo_dias if frecuencia == "personalizado" else 0, cuota_abono=cuota)
+
+
+def editar_acuerdo(libro, cuenta_id, nombre, acreedor, abono, primer_abono, frecuencia, intervalo_dias):
+    p = _prestamo(libro, cuenta_id)
+    if not p.primer_abono or not nombre.strip() or not acreedor.strip():
+        raise ErrorValidacion("Selecciona un acuerdo e indica su nombre y quién pagó.")
+    datos = _condiciones_acuerdo(a_pesos(p.monto), p.fecha_inicio, abono, primer_abono, frecuencia, intervalo_dias)
+    cuentas.editar(libro, cuenta_id, nombre=nombre, institucion=acreedor)
+    return libro.guardar_prestamo(replace(datos, cuenta_id=cuenta_id, gasto_origen_id=p.gasto_origen_id))
 
 
 def configurar(libro: Libro, cuenta_id: str, *, monto=None, tasa_anual=None, plazo_meses=None, fecha_inicio=None,
