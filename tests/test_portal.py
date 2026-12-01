@@ -616,6 +616,14 @@ def test_la_copia_al_abrir_y_el_aviso_del_resumen(raiz, con_datos, tmp_path):
                for w in at.warning)
 
 
+@pytest.fixture
+def fecha_de_proyeccion(monkeypatch):
+    # Con los gastos ficticios, el día 1 la proyección mensual genera una alerta legítima.
+    from motor.libro import Libro
+    monkeypatch.setattr(Libro, "hoy", lambda self: date(2026, 7, 20))
+
+
+@pytest.mark.usefixtures("fecha_de_proyeccion")
 def test_tu_moneda_cambia_como_se_ve_todo(raiz, con_datos):
     from motor import monedas
 
@@ -663,6 +671,7 @@ def test_graficas_de_todos_los_tipos(raiz, con_datos):
         assert at.subheader[0].value
 
 
+@pytest.mark.usefixtures("fecha_de_proyeccion")
 def test_presupuestos_y_aviso_en_el_resumen(raiz, con_datos):
     from motor import categorias as cats
 
@@ -1429,6 +1438,7 @@ def test_deudas_tarjetas_y_prestamos(raiz, con_datos):
     assert prestamos.estado(sesion_en(raiz).libro, p.cuenta_id, hoy).pagado > 0
 
 
+@pytest.mark.usefixtures("fecha_de_proyeccion")
 def test_presupuestos_sugeridos_y_proyeccion(raiz, con_datos):
     at = abrir(_pagina("presupuestos"))
     sin_errores(at)
