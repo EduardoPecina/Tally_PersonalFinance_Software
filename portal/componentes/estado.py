@@ -67,19 +67,22 @@ def _al_cambiar_de_pestana(grupo: str, clave: str, nombres: tuple[str, ...]) -> 
 DESPLEGABLES = "desplegables"
 
 
-def desplegable(etiqueta: str, clave: str, contenido: Callable[[], None], *, abierto: bool = False) -> None:
+def desplegable(etiqueta: str, clave: str, contenido: Callable[[], None], *, abierto: bool = False,
+                ayuda: str | None = None) -> None:
     """Como ``st.expander``, pero lo de adentro (un formulario, una tabla, una gráfica) solo se arma y se manda al
     navegador cuando lo abres, y abrirlo o cerrarlo solo rehace este desplegable, no toda la página. Recuerda si lo
     dejaste abierto, aunque cambies de página. ``clave`` debe ser única; ``abierto``: si empieza abierto."""
-    _desplegable(etiqueta, clave, contenido, abierto)
+    _desplegable(etiqueta, clave, contenido, abierto, ayuda)
 
 
 @st.fragment
-def _desplegable(etiqueta: str, clave: str, contenido: Callable[[], None], abierto: bool) -> None:
+def _desplegable(etiqueta: str, clave: str, contenido: Callable[[], None], abierto: bool, ayuda: str | None) -> None:
     caja = st.expander(etiqueta, key=clave, expanded=recordado(DESPLEGABLES, clave, abierto),
                        on_change=_al_abrir_o_cerrar, args=(clave,))
     if caja.open:
         with caja:
+            if ayuda:
+                st.markdown("**¿Cuándo se usa?**", help=ayuda)
             contenido()
 
 

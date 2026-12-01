@@ -403,7 +403,7 @@ def _prestamos(libro: Libro, hoy: date, hasta: date) -> list[Evento]:
                     break
                 eventos.append(Evento(cuota.fecha, f"Pago de {cuenta.nombre}", PRESTAMO,
                                       -a_centavos(cuota.pago), cuenta.id, VENCIDO if cuota.fecha < hoy else PENDIENTE,
-                                      detalle="Abono quincenal"))
+                                      detalle=f"Abono a acreedor · {p.frecuencia_abono}"))
             continue
         dias_ = []
         while estado.proximo_pago is not None and len(dias_) < 12:

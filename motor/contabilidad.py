@@ -65,6 +65,7 @@ BIENES = "Bienes (casa, auto, equipo)"
 OTROS_ACTIVOS = "Otros activos"
 TARJETAS = "Tarjetas de crédito (corto plazo)"
 PRESTAMOS_CORTO = "Préstamos a corto plazo (los terminas en un año o menos)"
+ACREEDORES_DIVERSOS = "Acreedores Diversos"
 PRESTAMOS_LARGO = "Préstamos a largo plazo (más de un año)"
 
 PATRIMONIO_INICIAL = "Patrimonio inicial (saldos con los que empezaste)"
@@ -248,6 +249,8 @@ def clasificar_cuenta(cuenta: Cuenta, libro: Libro | None = None, dia: date | No
         return PASIVO, TARJETAS
     if cuenta.tipo is TipoCuenta.PRESTAMO:
         if libro is not None and libro.prestamo(cuenta.id) is not None:
+            if libro.prestamo(cuenta.id).gasto_origen_id:
+                return PASIVO, ACREEDORES_DIVERSOS
             meses = prestamos.meses_restantes(libro, cuenta.id, dia)
             if meses is not None and meses <= 12:
                 return PASIVO, PRESTAMOS_CORTO
@@ -380,7 +383,7 @@ class Situacion:
         return all(a == p + c for a, p, c in zip(self.total(ACTIVO), pasivo, patrimonio))
 
 
-_ORDEN_GRUPOS = (EFECTIVO_Y_BANCOS, INVERSIONES, POR_COBRAR, BIENES, OTROS_ACTIVOS, TARJETAS, PRESTAMOS_CORTO,
+_ORDEN_GRUPOS = (EFECTIVO_Y_BANCOS, INVERSIONES, POR_COBRAR, BIENES, OTROS_ACTIVOS, TARJETAS, ACREEDORES_DIVERSOS, PRESTAMOS_CORTO,
                  PRESTAMOS_LARGO)
 
 

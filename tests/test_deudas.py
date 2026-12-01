@@ -53,10 +53,28 @@ def test_gasto_por_tercero_abonos_y_estados(libro, debito, cat):
     assert estado.deuda == D(1000) and cuentas.saldo(libro, debito) == D(49800)
     assert reportes.resumen(libro, INICIO, primero).gastos == D(1200)
     balance = contabilidad.situacion(libro, [primero])
-    assert balance.cuadra and contabilidad.PRESTAMOS_CORTO in balance.grupos(contabilidad.PASIVO)
+    assert balance.cuadra and contabilidad.ACREEDORES_DIVERSOS in balance.grupos(contabilidad.PASIVO)
     assert contabilidad.flujo(libro, [(INICIO, primero)]).cuadra
     copia = libro_desde_instantanea(instantanea(libro), libro.secuencia, reloj=libro.reloj)
     assert copia.prestamo(p.id) == p
+
+
+@pytest.mark.parametrize("frecuencia,dias,fechas", [
+    ("mensual", 0, [date(2026, 1, 31), date(2026, 2, 28), date(2026, 3, 31)]),
+    ("personalizado", 10, [date(2026, 1, 31), date(2026, 2, 10), date(2026, 2, 20)]),
+])
+def test_acuerdo_con_frecuencia_elegida(libro, debito, cat, frecuencia, dias, fechas):
+    p = prestamos.gasto_por_tercero(libro, "Gasto compartido", "Persona", cat("ALIMENTOS"), 1150,
+                                    INICIO, 500, fechas[0], frecuencia, dias)
+    copia = libro_desde_instantanea(instantanea(libro), libro.secuencia, reloj=libro.reloj)
+    assert copia.prestamo(p.id) == p
+    tabla = prestamos.amortizacion(copia, p)
+    assert [(r.fecha, r.pago) for r in tabla] == list(zip(fechas, [500, 500, 150]))
+    prestamos.registrar_pago(copia, p.id, fechas[0], 250, debito)
+    eventos = [e for e in recurrentes.calendario(copia, fechas[0], 70) if e.cuenta_id == p.id]
+    assert [(e.fecha, e.centavos) for e in eventos] == list(zip(fechas, [-25000, -50000, -15000]))
+    with pytest.raises(ErrorValidacion, match="supera el saldo"):
+        prestamos.registrar_pago(copia, p.id, fechas[0], 901, debito)
 
 
 def test_contratar_un_prestamo_y_su_tabla(libro, debito):

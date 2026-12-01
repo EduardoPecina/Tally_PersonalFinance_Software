@@ -616,6 +616,14 @@ def test_la_copia_al_abrir_y_el_aviso_del_resumen(raiz, con_datos, tmp_path):
                for w in at.warning)
 
 
+@pytest.fixture
+def fecha_de_proyeccion(monkeypatch):
+    # Con los gastos ficticios, el día 1 la proyección mensual genera una alerta legítima.
+    from motor.libro import Libro
+    monkeypatch.setattr(Libro, "hoy", lambda self: date(2026, 7, 20))
+
+
+@pytest.mark.usefixtures("fecha_de_proyeccion")
 def test_tu_moneda_cambia_como_se_ve_todo(raiz, con_datos):
     from motor import monedas
 
@@ -663,6 +671,7 @@ def test_graficas_de_todos_los_tipos(raiz, con_datos):
         assert at.subheader[0].value
 
 
+@pytest.mark.usefixtures("fecha_de_proyeccion")
 def test_presupuestos_y_aviso_en_el_resumen(raiz, con_datos):
     from motor import categorias as cats
 
@@ -1378,6 +1387,27 @@ def test_convertir_un_gasto_en_un_bien_desde_el_historial(raiz, con_datos):
     assert lib.operacion(gasto.id).tipo.value == "transferencia" and len(lib.bienes()) == 1
 
 
+def test_acreedor_diverso_desde_el_portal(raiz, con_datos):
+    at = abrir(_pagina("deudas"))
+    abrir_desplegable(at, "deudas_tercero")
+    next(s for s in at.selectbox if s.label == "¿Cada cuándo pagarás?").set_value("personalizado").run()
+    next(t for t in at.text_input if t.label == "Concepto").set_value("Compra compartida")
+    next(t for t in at.text_input if t.label == "¿Quién pagó?").set_value("Persona de prueba")
+    next(s for s in at.selectbox if s.label == "Subcategoría del gasto").set_value(con_datos["cat"]["ALIMENTOS"])
+    for etiqueta, valor in [("Importe que te toca devolver", 1200), ("Importe de cada abono", 500),
+                            ("Días entre abonos", 10)]:
+        next(n for n in at.number_input if n.label == etiqueta).set_value(valor)
+    boton(at, "Registrar gasto y deuda").click().run()
+    sin_errores(at)
+    assert not any(s.label == "Subcategoría de los cargos" for s in at.selectbox)
+    next(s for s in at.selectbox if s.label == "Con qué cuenta pagaste").set_value(con_datos["debito"])
+    boton(at, "Registrar abono").click().run()
+    sin_errores(at)
+    lib = sesion_en(raiz).libro
+    (p,) = lib.prestamos()
+    assert p.intervalo_dias == 10 and cuentas.saldo(lib, p.id) == -700
+
+
 def test_deudas_tarjetas_y_prestamos(raiz, con_datos):
     from motor import categorias, prestamos
 
@@ -1408,6 +1438,7 @@ def test_deudas_tarjetas_y_prestamos(raiz, con_datos):
     assert prestamos.estado(sesion_en(raiz).libro, p.cuenta_id, hoy).pagado > 0
 
 
+@pytest.mark.usefixtures("fecha_de_proyeccion")
 def test_presupuestos_sugeridos_y_proyeccion(raiz, con_datos):
     at = abrir(_pagina("presupuestos"))
     sin_errores(at)
