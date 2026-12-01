@@ -381,6 +381,9 @@ class Prestamo:
     cat: Decimal | None = None       # informativo
     primer_abono: date | None = None  # gasto pagado por un tercero, con abonos quincenales
     gasto_origen_id: str = ""
+    frecuencia_abono: str = "quincenal"
+    intervalo_dias: int = 0
+    cuota_abono: int = 0  # centavos; los acuerdos anteriores usan la mitad del pago mensual
 
     @property
     def id(self) -> str:

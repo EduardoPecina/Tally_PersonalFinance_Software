@@ -236,7 +236,8 @@ def prestamo_a_dict(p: Prestamo) -> dict:
             "tasa_anual": str(p.tasa_anual), "plazo_meses": p.plazo_meses, "fecha_inicio": _iso(p.fecha_inicio),
             "iva": str(p.iva) if p.iva is not None else None, "pago_pactado": p.pago_pactado,
             "dia_pago": p.dia_pago, "cat": str(p.cat) if p.cat is not None else None,
-            "primer_abono": _iso(p.primer_abono), "gasto_origen_id": p.gasto_origen_id}
+            "primer_abono": _iso(p.primer_abono), "gasto_origen_id": p.gasto_origen_id,
+            "frecuencia_abono": p.frecuencia_abono, "intervalo_dias": p.intervalo_dias, "cuota_abono": p.cuota_abono}
 
 
 def recurrente_a_dict(r: Recurrente) -> dict:
@@ -365,6 +366,8 @@ def prestamo_desde_dict(d: dict) -> Prestamo:
         iva=Decimal(d["iva"]) if d.get("iva") is not None else None, pago_pactado=d.get("pago_pactado"),
         dia_pago=d.get("dia_pago"), cat=Decimal(d["cat"]) if d.get("cat") is not None else None,
         primer_abono=_fecha(d.get("primer_abono")), gasto_origen_id=d.get("gasto_origen_id", ""),
+        frecuencia_abono=d.get("frecuencia_abono", "quincenal"), intervalo_dias=d.get("intervalo_dias", 0),
+        cuota_abono=d.get("cuota_abono", 0),
     )
 
 
