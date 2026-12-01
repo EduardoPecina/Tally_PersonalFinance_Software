@@ -1406,6 +1406,20 @@ def test_acreedor_diverso_desde_el_portal(raiz, con_datos):
     lib = sesion_en(raiz).libro
     (p,) = lib.prestamos()
     assert p.intervalo_dias == 10 and cuentas.saldo(lib, p.id) == -700
+    abrir_desplegable(at, f"administrar_acuerdo_{p.id}")
+    next(t for t in at.text_input if t.label == "Nombre del adeudo").set_value("Compra actualizada")
+    next(t for t in at.text_input if t.label == "Nombre del acreedor").set_value("Acreedor actualizado")
+    next(s for s in at.selectbox if s.label == "Frecuencia del acuerdo").set_value("mensual")
+    next(n for n in at.number_input if n.label == "Cuota acordada").set_value(300)
+    boton(at, "Guardar cambios del acuerdo").click().run()
+    sin_errores(at)
+    actualizado = sesion_en(raiz).libro
+    assert actualizado.cuenta(p.id).nombre == "Compra actualizada"
+    assert actualizado.cuenta(p.id).institucion == "Acreedor actualizado"
+    assert actualizado.prestamo(p.id).frecuencia_abono == "mensual"
+    assert actualizado.prestamo(p.id).cuota_abono == 30000
+    assert cuentas.saldo(actualizado, p.id) == -700
+    assert actualizado.operaciones() == lib.operaciones()
 
 
 def test_deudas_tarjetas_y_prestamos(raiz, con_datos):
